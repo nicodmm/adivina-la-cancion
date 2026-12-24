@@ -137,6 +137,10 @@ main{position:relative;z-index:1}
 #spotBox{margin-top:10px}
 #spotBox iframe{width:100%;border:0;border-radius:14px;display:block}
 .cd{font:600 15px Fredoka,sans-serif;color:var(--gold)}
+.warn{margin-top:10px;background:#3a1514;border:1px solid #8e2422;border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.45}
+.warn ol{margin:8px 0;padding-left:20px}
+.songs li{grid-template-columns:28px minmax(0,1fr) auto auto}
+.songs .pl{min-height:34px;min-width:38px;padding:4px 8px;border-radius:10px;font-size:13px}
 </style>
 </head>
 <body>
@@ -235,7 +239,7 @@ main{position:relative;z-index:1}
 
       <div class="card">
         <h2>Canciones</h2>
-        <p class="mute" id="songHint" style="margin-bottom:10px;font-size:14px">Las que pongas desde el reproductor de Spotify se marcan solas. También podés tocar una para marcarla como la que está sonando.</p>
+        <p class="mute" id="songHint" style="margin-bottom:10px;font-size:14px">Tocá ▶ para ponerla desde el reproductor de Spotify: se marca sola. Si la ponés desde el teléfono, tocá el nombre para marcarla como la que está sonando.</p>
         <ul class="songs" id="songs"></ul>
         <details id="songEdit">
           <summary>Cargar o editar la lista</summary>
@@ -255,7 +259,17 @@ main{position:relative;z-index:1}
           <button id="saveSpot" type="button" class="gold">Cargar</button>
         </div>
         <div id="spotBox"></div>
-        <p class="mute" id="spotNote" style="font-size:13px;margin-top:8px" hidden>Si no iniciaste sesión en Spotify en este navegador, suenan fragmentos de 30 segundos. Iniciá sesión desde el reproductor para escuchar las canciones completas.</p>
+        <p class="mute" id="spotNote" style="font-size:13px;margin-top:8px" hidden>Tocá ▶ en una canción de la lista para que suene desde el principio.</p>
+        <div class="warn" id="spotWarn" hidden>
+          <b>Spotify está pasando fragmentos de 30 segundos.</b> Por eso las canciones arrancan por la mitad: no reconoce tu sesión dentro de esta página. Para que suenen completas desde el principio:
+          <ol>
+            <li>Usá Chrome en la computadora. Safari y el iPhone bloquean la sesión dentro de otras páginas.</li>
+            <li>En ese mismo Chrome, iniciá sesión en open.spotify.com.</li>
+            <li>Tocá el ícono a la izquierda de la dirección de esta página y activá <i>Cookies de terceros: permitidas</i>. Otra forma: en Configuración › Privacidad › Cookies de terceros, agregá <i>nicodmm.github.io</i> a los sitios permitidos.</li>
+            <li>Recargá esta página.</li>
+          </ol>
+          Spotify puede exigir una cuenta Premium para pasar canciones completas dentro de una página. Si no se puede, poné la música desde la app del teléfono y tocá cada canción en la lista para marcarla.
+        </div>
       </div>
       <div class="card sc">
         <h2>Puntajes</h2>
@@ -510,11 +524,26 @@ function startHost(){
     if (!id){ spotCtl?.destroy?.(); spotCtl = null; box.replaceChildren(); return }
     if (!spotApi){ loadSpotApi(); return }
     spotCtl?.destroy?.(); box.replaceChildren(); const el = document.createElement('div'); box.append(el);
-    spotApi.createController(el, { uri: 'spotify:' + kind + ':' + id, width: '100%', height: 380 }, ctl => {
+    spotApi.createController(el, { uri: 'spotify:' + kind + ':' + id, width: '100%', height: 352 }, ctl => {
       spotCtl = ctl;
       ctl.addListener('playback_started', e => onTrack(e?.data?.playingURI));
-      ctl.addListener('playback_update', e => onTrack(e?.data?.playingURI));
+      ctl.addListener('playback_update', e => { const d = e?.data || {}; onTrack(d.playingURI);
+        if (d.duration > 0) $('spotWarn').hidden = d.duration > 31000 });
+      render();
     });
+    loadPlaylistSongs(id);
+  }
+  async function loadPlaylistSongs(id){
+    if (S.songs.some(s => s.uri)) return;
+    let list; try { const r = await fetch('pl/' + id + '.json'); if (!r.ok) return; list = await r.json() } catch(e) { return }
+    if (!Array.isArray(list) || !list.length) return;
+    if (S.songs.length && !await ask('¿Reemplazar tu lista de canciones por las ' + list.length + ' de la playlist?')) return;
+    snap(); S.songs = list.slice(0, 300).map(x => ({ t: String(x.t || '').slice(0, 120), uri: /^spotify:track:[A-Za-z0-9]+$/.test(x.uri) ? x.uri : '', played: false, by: '' }));
+    S.cur = -1; $('songEdit').open = false; commit(); toast(list.length + ' canciones cargadas');
+  }
+  function playSong(x){
+    if (!spotCtl || !x.uri) return;
+    try { spotCtl.loadUri(x.uri); setTimeout(() => { try { spotCtl.play() } catch(e) {} }, 600) } catch(e) { toast('No se pudo poner esa canción') }
   }
 
   function stateLabel(){
@@ -557,6 +586,7 @@ function startHost(){
     S.songs.forEach((x, i) => { const el = li((i === S.cur ? 'cur ' : '') + (x.played ? 'played' : ''));
       const tag = x.by && x.by !== '—' ? ['', '✓ ' + x.by] : x.by === '—' ? ['sono', 'nadie'] : i === S.cur && x.played ? ['now', '♪ sonando'] : x.played ? ['sono', 'sonó'] : ['', ''];
       el.append(span('ix', i + 1), span('tt', x.t), span('by ' + tag[0], tag[1]));
+      if (spotCtl && x.uri){ const b = btn('▶', 'pl', e => { e.stopPropagation(); playSong(x) }, 'Poner desde el principio'); el.append(b) } else el.append(span('', ''));
       el.onclick = () => { snap(); if (x.played && i === S.cur){ x.played = false; x.by = '' } S.cur = i; commit() }; ul.append(el) });
     $('songHint').hidden = !S.songs.length; $('songEdit').open = $('songEdit').open || !S.songs.length && !S.spot && !$('songEdit').dataset.t;
     $('songEdit').dataset.t = 1;
