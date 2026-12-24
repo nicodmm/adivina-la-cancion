@@ -123,6 +123,20 @@ details summary{cursor:pointer;color:var(--mute);font-size:14px;margin-top:10px}
 @keyframes fall{to{transform:translateY(110vh)}}
 @media(prefers-reduced-motion:reduce){.snow{display:none}.buzz{transition:none}}
 main{position:relative;z-index:1}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.stats div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px 6px}
+.stats small{display:block;color:var(--mute);font-size:13px}
+.stats b{font:700 28px/1.1 Fredoka,sans-serif;color:var(--gold)}
+.stats b.bump{animation:bump .6s}
+@keyframes bump{40%{transform:scale(1.35)}}
+.last{margin-top:10px;font-weight:600;color:var(--mute)}
+.songs .by.now{color:var(--ok)}
+.songs .by.sono{color:var(--mute)}
+.chk{display:flex;gap:10px;align-items:center;margin-top:12px;font-size:14px;color:var(--mute);cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:var(--red)}
+#spotBox{margin-top:10px}
+#spotBox iframe{width:100%;border:0;border-radius:14px;display:block}
+.cd{font:600 15px Fredoka,sans-serif;color:var(--gold)}
 </style>
 </head>
 <body>
@@ -164,10 +178,16 @@ main{position:relative;z-index:1}
 
   <div id="pGame" hidden>
     <p class="mute">Jugás como <b id="pMe" style="color:var(--ink)"></b> · <a href="#" id="pRename" style="color:var(--mute)">cambiar</a></p>
+    <div class="stats">
+      <div><small>Tus puntos</small><b id="pPts">0</b></div>
+      <div><small>Tu puesto</small><b id="pRank">–</b></div>
+      <div><small>Ronda</small><b id="pRound">0</b></div>
+    </div>
     <button class="buzz" id="buzz" disabled><span>¡LA SÉ!<small id="buzzSub">Esperando canción</small></span></button>
     <p id="pStatus" aria-live="polite"></p>
+    <p id="pLast" class="last" hidden></p>
     <div class="card" style="margin-top:22px">
-      <h2>Puntajes</h2>
+      <h2>Tabla de posiciones</h2>
       <ol class="board" id="pBoard"></ol>
       <p class="empty" id="pBoardEmpty">Todavía nadie sumó puntos.</p>
     </div>
@@ -210,11 +230,12 @@ main{position:relative;z-index:1}
         </div>
         <ol class="queue" id="queue"></ol>
         <p class="empty" id="queueEmpty">Abrí los botones y poné la canción. Acá aparece quién apretó primero.</p>
+        <label class="chk"><input type="checkbox" id="autoOpen"> Reabrir los botones solos 4 segundos después de cada ronda</label>
       </div>
 
       <div class="card">
         <h2>Canciones</h2>
-        <p class="mute" id="songHint" style="margin-bottom:10px;font-size:14px">Tocá una canción para marcarla como la que está sonando. Al dar un punto queda tachada con el nombre de quien la adivinó.</p>
+        <p class="mute" id="songHint" style="margin-bottom:10px;font-size:14px">Las que pongas desde el reproductor de Spotify se marcan solas. También podés tocar una para marcarla como la que está sonando.</p>
         <ul class="songs" id="songs"></ul>
         <details id="songEdit">
           <summary>Cargar o editar la lista</summary>
@@ -222,18 +243,20 @@ main{position:relative;z-index:1}
           <textarea id="songText" placeholder="Last Christmas – Wham!&#10;All I Want for Christmas Is You – Mariah Carey"></textarea>
           <div class="row" style="margin-top:8px"><button id="saveSongs" type="button" class="gold">Guardar lista</button></div>
         </details>
-        <details class="spot">
-          <summary>Playlist de Spotify</summary>
-          <div class="row" style="margin-top:10px;flex-wrap:nowrap">
-            <input id="spotUrl" placeholder="Link de la playlist de Spotify">
-            <button id="saveSpot" type="button">Ver</button>
-          </div>
-          <div id="spotBox"></div>
-        </details>
       </div>
     </div>
 
     <div class="stack">
+      <div class="card">
+        <h2>Spotify</h2>
+        <p class="mute" style="font-size:14px">Pegá el link de tu playlist y poné los temas desde acá. Cada canción que empieza queda anotada como reproducida y abre una ronda nueva.</p>
+        <div class="row" style="margin-top:10px;flex-wrap:nowrap">
+          <input id="spotUrl" placeholder="https://open.spotify.com/playlist/…">
+          <button id="saveSpot" type="button" class="gold">Cargar</button>
+        </div>
+        <div id="spotBox"></div>
+        <p class="mute" id="spotNote" style="font-size:13px;margin-top:8px" hidden>Si no iniciaste sesión en Spotify en este navegador, suenan fragmentos de 30 segundos. Iniciá sesión desde el reproductor para escuchar las canciones completas.</p>
+      </div>
       <div class="card sc">
         <h2>Puntajes</h2>
         <ol class="board" id="hBoard"></ol>
@@ -337,9 +360,14 @@ function startPlayer(code){
     else if (mine && mine.st === 'pass'){ sub.textContent = 'Pasó'; s.textContent = 'No era esa. Sigue el próximo.' }
     else if (pressed){ sub.textContent = pos ? 'Apretaste #' + pos : 'Enviado'; s.textContent = pos === 1 ? '¡Fuiste el primero! Decí la canción.' : pos ? 'Apretaste en el puesto ' + pos + '.' : 'Enviado, esperando…' }
     else if (st.open){ sub.textContent = '¡Apretá!'; s.textContent = '' }
-    else { sub.textContent = 'Esperando canción'; s.textContent = st.winner ? 'La sacó ' + st.winner + '.' : '' }
-    renderBoard(st.scores || []);
+    else { sub.textContent = st.next ? 'Ya vuelve…' : 'Esperando canción'; s.textContent = '' }
+    const sc = st.scores || [], i = sc.findIndex(p => p.id === me.id);
+    bump('pPts', i >= 0 ? sc[i].pts : 0); bump('pRank', i >= 0 ? (i + 1) + 'º' : '–'); bump('pRound', st.round || 0);
+    const L = st.last; $('pLast').hidden = !L;
+    if (L) $('pLast').textContent = 'Ronda ' + L.round + ': ' + (L.winner ? 'la sacó ' + L.winner : 'nadie la sacó') + (L.song ? ' · ' + L.song : '');
+    renderBoard(sc);
   }
+  function bump(id, v){ const el = $(id), t = String(v); if (el.textContent === t) return; el.textContent = t; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump') }
   function renderBoard(sc){
     const ol = $('pBoard'); ol.replaceChildren();
     sc.forEach((p, i) => { const el = li(p.id === me.id ? 'me' : ''); el.append(span('pos', i + 1), span('n', p.name), span('p', p.pts)); ol.append(el) });
@@ -350,9 +378,11 @@ function startPlayer(code){
 // ---------- Anfitrión ----------
 function startHost(){
   $('host').hidden = false;
-  const blank = code => ({ code, round: 0, open: false, openedAt: 0, queue: [], players: {}, songs: [], cur: -1, winner: '', spot: '' });
+  const blank = code => ({ code, round: 0, open: false, openedAt: 0, queue: [], players: {}, songs: [], cur: -1, winner: '', spot: '', auto: true });
   let S = store.get('acn_host', null);
   if (!S || !S.code) { S = blank(rid(4)); store.set('acn_host', S) }
+  if (S.auto === undefined) S.auto = true;
+  S.nextAt = 0;
   const hist = [];
   let client = null;
 
@@ -366,7 +396,7 @@ function startHost(){
   function scores(){ return Object.entries(S.players).map(([id, p]) => ({ id, name: p.name, pts: p.pts })).sort((a, b) => b.pts - a.pts || a.name.localeCompare(b.name)) }
   function publish(){
     if (!client?.connected) return;
-    client.publish(NS + S.code + '/state', JSON.stringify({ round: S.round, open: S.open, winner: S.winner,
+    client.publish(NS + S.code + '/state', JSON.stringify({ round: S.round, open: S.open, winner: S.winner, next: !!S.nextAt, last: S.last || null,
       queue: S.queue.map(q => ({ id: q.id, name: q.name, st: q.st })), scores: scores() }), { qos: 1, retain: true });
   }
   function commit(){ save(); publish(); render() }
@@ -400,42 +430,101 @@ function startHost(){
   const curSong = () => S.songs[S.cur];
   function nextSong(){ const i = S.songs.findIndex((s, k) => k > S.cur && !s.played); S.cur = i >= 0 ? i : S.songs.findIndex(s => !s.played) }
 
-  $('openRound').onclick = () => { snap(); S.round++; S.open = true; S.openedAt = Date.now(); S.queue = []; S.winner = ''; ding(); commit() };
-  $('closeRound').onclick = () => { snap(); S.open = false; const s = curSong(); if (s && !s.played){ s.played = true; s.by = '—'; nextSong() } commit() };
-  $('undo').onclick = () => { const h = hist.pop(); if (!h) return toast('Nada para deshacer'); S = JSON.parse(h); commit(); toast('Deshecho') };
+  // Rondas
+  let autoT = 0, cdT = 0;
+  function cancelAuto(){ clearTimeout(autoT); clearInterval(cdT); S.nextAt = 0 }
+  function newRound(){ cancelAuto(); S.round++; S.open = true; S.openedAt = Date.now(); S.queue = []; S.winner = ''; ding() }
+  function endRound(winner){
+    S.open = false; S.winner = winner || ''; const s = curSong();
+    S.last = { round: S.round, winner: S.winner, song: s ? s.t : '' };
+    if (s){ s.played = true; s.by = winner || '—'; if (!S.spotOn) nextSong() }
+    scheduleAuto();
+  }
+  function scheduleAuto(){
+    cancelAuto(); if (!S.auto) return;
+    S.nextAt = Date.now() + 4000;
+    autoT = setTimeout(() => { if (!S.open && S.nextAt){ newRound(); commit() } }, 4000);
+    cdT = setInterval(stateLabel, 250);
+  }
+  $('openRound').onclick = () => { snap(); newRound(); commit() };
+  $('closeRound').onclick = () => { snap(); endRound(''); commit() };
+  $('undo').onclick = () => { const h = hist.pop(); if (!h) return toast('Nada para deshacer'); cancelAuto(); S = JSON.parse(h); S.nextAt = 0; commit(); toast('Deshecho') };
+  $('autoOpen').onchange = e => { S.auto = e.target.checked; if (!S.auto) cancelAuto(); commit() };
 
   function mark(q, kind){
     snap(); const p = S.players[q.id] || (S.players[q.id] = { name: q.name, pts: 0 });
-    if (kind === 'ok'){ p.pts++; q.st = 'ok'; S.open = false; S.winner = q.name; const s = curSong(); if (s){ s.played = true; s.by = q.name; nextSong() } }
+    if (kind === 'ok'){ p.pts++; q.st = 'ok'; endRound(q.name) }
     if (kind === 'bad'){ p.pts--; q.st = 'bad' }
     if (kind === 'pass'){ q.st = 'pass' }
     commit();
   }
+
+  // Spotify: cada tema que arranca en el reproductor queda anotado y abre ronda
+  const titles = {};
+  async function trackTitle(uri){
+    if (titles[uri]) return titles[uri];
+    const id = uri.split(':').pop();
+    try { const r = await fetch('https://open.spotify.com/oembed?url=' + encodeURIComponent('https://open.spotify.com/track/' + id));
+      const j = await r.json(); return titles[uri] = String(j.title || '').slice(0, 120) || 'Canción' } catch(e) { return 'Canción' }
+  }
+  const norm = t => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  let lastUri = '';
+  async function onTrack(uri){
+    if (!uri || !/^spotify:track:/.test(uri) || uri === lastUri) return;
+    lastUri = uri;
+    const title = await trackTitle(uri);
+    if (uri !== lastUri) return;
+    snap();
+    let i = S.songs.findIndex(s => s.uri === uri);
+    if (i < 0){ const n = norm(title); i = S.songs.findIndex(s => !s.uri && n && (norm(s.t).startsWith(n) || n.startsWith(norm(s.t)))); if (i >= 0) S.songs[i].uri = uri }
+    if (i < 0){ S.songs.push({ t: title, uri, played: false, by: '' }); i = S.songs.length - 1 }
+    const prev = curSong(); if (prev && prev !== S.songs[i] && !prev.by) prev.played = true;
+    S.cur = i; S.songs[i].played = true;
+    if (!(S.open && !S.queue.length)) newRound(); else cancelAuto();
+    commit();
+  }
+  window.acnTrack = onTrack; // para pruebas
+  let spotApi = null, spotCtl = null;
+  window.onSpotifyIframeApiReady = api => { spotApi = api; drawSpot() };
+  function loadSpotApi(){ if (document.getElementById('spotApi')) return; const sc = document.createElement('script'); sc.id = 'spotApi'; sc.src = 'https://open.spotify.com/embed/iframe-api/v1'; sc.async = true; document.body.append(sc) }
 
   $('copyLink').onclick = async () => {
     const txt = '🎄🎵 ¡Juguemos a adivinar la canción! Entrá acá desde el celu: ' + link();
     try { await navigator.clipboard.writeText(txt); toast('Link copiado') } catch(e) { toast('Copiá el link de arriba') }
   };
   $('newRoom').onclick = async () => { if (!await ask('¿Crear una sala nueva? Tus familiares van a necesitar el link nuevo.')) return;
-    const songs = S.songs.map(s => ({ t: s.t })), spot = S.spot; S = blank(rid(4)); S.songs = songs; S.spot = spot; S.cur = songs.length ? 0 : -1; hist.length = 0; save(); drawInvite(); connectRoom(); render() };
+    cancelAuto(); const songs = S.songs.map(s => ({ t: s.t, uri: s.uri })), spot = S.spot; S = blank(rid(4)); S.songs = songs; S.spot = spot; S.cur = songs.length ? 0 : -1; hist.length = 0; save(); drawInvite(); connectRoom(); render() };
   $('resetScores').onclick = async () => { if (!await ask('¿Poner todos los puntajes en cero y destachar las canciones?')) return;
-    snap(); Object.values(S.players).forEach(p => p.pts = 0); S.songs.forEach(s => { s.played = false; s.by = '' }); S.cur = S.songs.length ? 0 : -1; S.queue = []; S.open = false; S.winner = ''; commit() };
+    snap(); Object.values(S.players).forEach(p => p.pts = 0); S.songs.forEach(s => { s.played = false; s.by = '' }); S.cur = S.songs.length ? 0 : -1; S.queue = []; S.open = false; S.winner = ''; S.last = null; cancelAuto(); commit() };
   $('saveSongs').onclick = () => {
     snap(); const old = Object.fromEntries(S.songs.map(s => [s.t, s]));
     S.songs = $('songText').value.split('\n').map(l => l.trim()).filter(Boolean).slice(0, 300).map(t => old[t] || { t, played: false, by: '' });
     S.cur = S.songs.findIndex(s => !s.played); $('songEdit').open = false; commit(); toast(S.songs.length + ' canciones');
   };
   $('songEdit').addEventListener('toggle', () => { if ($('songEdit').open) $('songText').value = S.songs.map(s => s.t).join('\n') });
-  $('saveSpot').onclick = () => { S.spot = $('spotUrl').value.trim(); save(); drawSpot() };
+  $('saveSpot').onclick = () => { S.spot = $('spotUrl').value.trim(); save(); if (!spotId()) toast('Ese link no parece una playlist de Spotify'); drawSpot() };
+  const spotId = () => ((S.spot || '').match(/(playlist|album)[/:]([A-Za-z0-9]{10,40})/) || []);
   function drawSpot(){
-    $('spotUrl').value = S.spot || ''; const m = (S.spot || '').match(/playlist[/:]([A-Za-z0-9]{10,40})/); const box = $('spotBox'); box.replaceChildren();
-    if (!m) return; const f = document.createElement('iframe'); f.src = 'https://open.spotify.com/embed/playlist/' + m[1] + '?theme=0'; f.height = 380; f.loading = 'lazy';
-    f.allow = 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture'; box.append(f);
+    $('spotUrl').value = S.spot || ''; const [, kind, id] = spotId(); const box = $('spotBox');
+    S.spotOn = !!id; $('spotNote').hidden = !id;
+    if (!id){ spotCtl?.destroy?.(); spotCtl = null; box.replaceChildren(); return }
+    if (!spotApi){ loadSpotApi(); return }
+    spotCtl?.destroy?.(); box.replaceChildren(); const el = document.createElement('div'); box.append(el);
+    spotApi.createController(el, { uri: 'spotify:' + kind + ':' + id, width: '100%', height: 380 }, ctl => {
+      spotCtl = ctl;
+      ctl.addListener('playback_started', e => onTrack(e?.data?.playingURI));
+      ctl.addListener('playback_update', e => onTrack(e?.data?.playingURI));
+    });
   }
 
+  function stateLabel(){
+    const left = S.nextAt ? Math.max(0, Math.ceil((S.nextAt - Date.now()) / 1000)) : 0;
+    $('hState').textContent = S.open ? 'Botones abiertos' : S.nextAt ? 'Se reabren en ' + left + '…' : 'Botones cerrados'; $('hState').classList.toggle('open', S.open);
+  }
   function render(){
     $('hRound').textContent = S.round;
-    $('hState').textContent = S.open ? 'Botones abiertos' : 'Botones cerrados'; $('hState').classList.toggle('open', S.open);
+    stateLabel();
+    $('autoOpen').checked = S.auto !== false;
     $('openRound').textContent = S.round ? 'Siguiente canción · abrir botones' : 'Abrir botones';
     const n = Object.keys(S.players).length; $('hCount').textContent = n + (n === 1 ? ' jugador' : ' jugadores');
     const s = curSong(); $('hNow').textContent = s ? '♪ ' + s.t : ''; $('hNow').hidden = !s;
@@ -466,9 +555,10 @@ function startHost(){
 
     const ul = $('songs'); ul.replaceChildren();
     S.songs.forEach((x, i) => { const el = li((i === S.cur ? 'cur ' : '') + (x.played ? 'played' : ''));
-      el.append(span('ix', i + 1), span('tt', x.t), span('by', x.played ? (x.by === '—' ? 'nadie' : x.by) : ''));
+      const tag = x.by && x.by !== '—' ? ['', '✓ ' + x.by] : x.by === '—' ? ['sono', 'nadie'] : i === S.cur && x.played ? ['now', '♪ sonando'] : x.played ? ['sono', 'sonó'] : ['', ''];
+      el.append(span('ix', i + 1), span('tt', x.t), span('by ' + tag[0], tag[1]));
       el.onclick = () => { snap(); if (x.played && i === S.cur){ x.played = false; x.by = '' } S.cur = i; commit() }; ul.append(el) });
-    $('songHint').hidden = !S.songs.length; $('songEdit').open = $('songEdit').open || !S.songs.length && !$('songEdit').dataset.t;
+    $('songHint').hidden = !S.songs.length; $('songEdit').open = $('songEdit').open || !S.songs.length && !S.spot && !$('songEdit').dataset.t;
     $('songEdit').dataset.t = 1;
   }
 
